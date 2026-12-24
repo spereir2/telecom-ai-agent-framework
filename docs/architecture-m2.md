@@ -15,7 +15,7 @@
 | 4 | Embeddings + Chroma store | ✅ done |
 | 5 | BM25 index | ✅ done |
 | 6 | Hybrid retriever (RRF) | ✅ done |
-| 7 | QA chain (citations) | ⬜ pending |
+| 7 | QA chain (citations) | ✅ done |
 | 8 | CLI (`kb-ingest` / `kb-ask` / `kb-show`) | ⬜ pending |
 | 9 | Eval dataset (`qa_v1.jsonl`) | ⬜ pending |
 | 10 | Eval runner | ⬜ pending |
@@ -37,8 +37,8 @@ flowchart LR
 
     classDef done fill:#0e8a16,color:#fff,stroke:#0e8a16
     classDef pending fill:#eeeeee,color:#888888,stroke:#cccccc,stroke-dasharray: 4 3
-    class corpus,chunker,chunks,embed,store,bm25,retriever done
-    class qa,cli pending
+    class corpus,chunker,chunks,embed,store,bm25,retriever,qa done
+    class cli pending
 ```
 
 ## Components
@@ -51,7 +51,7 @@ flowchart LR
 | `Store` | ChromaDB persistent collection wrapper | `src/telecom_ai/rag/store.py` | ✅ |
 | `BM25Index` | Lexical index over the same chunks | `src/telecom_ai/rag/bm25_index.py` | ✅ |
 | `HybridRetriever` | BM25 + dense fusion via RRF | `src/telecom_ai/rag/retriever.py` | ✅ |
-| `qa` | Answer-with-citations prompt assembly | `src/telecom_ai/rag/qa.py` | ⬜ |
+| `qa` | Answer-with-citations prompt assembly | `src/telecom_ai/rag/qa.py` | ✅ |
 | `kb-ingest` / `kb-ask` / `kb-show` | CLI entry points | `src/telecom_ai/rag/cli.py` | ⬜ |
 
 ---
@@ -246,3 +246,30 @@ revisiting if `kb-ask` citations ever look off by one section.
   one ranker still fuse cleanly.
 - **Single-batch hydration & lazy embedding.** Hydrates final `RetrievedChunk`s in one
   `Store.get_many()` call, and skips `Embedder` completely in `bm25` mode.
+
+---
+
+## Task 7 deep dive — QA chain with citations
+
+### What it does
+
+- **`build_qa_user_prompt(question, chunks)` (`src/telecom_ai/rag/qa.py`)** formats
+  retrieved chunks as numbered context blocks (`[1] id: <chunk_id>`, `source:`, optional
+  `section:`) followed by the user question.
+- **`validate_citations(answer, valid_ids)`** strips stray brackets/whitespace,
+  deduplicates citations in order, and raises `CitationError` if any citation does not
+  match a retrieved chunk ID.
+- **`generate_cited_answer()` / `answer_with_citations()`** reuse M1's `coerce_to_model`
+  with an `Answer { text, citations: list[str] }` schema bound to the retrieved ID set.
+
+### Design decisions
+
+- **Retry-integrated citation enforcement.** `_bound_answer_model(valid_ids)` attaches a
+  Pydantic `@model_validator` that converts `CitationError` into `ValueError`, letting
+  `coerce_to_model` automatically re-ask the 7B model with the exact offending IDs and
+  allowed chunk ID list before raising `CitationError` if retries are exhausted.
+- **No-context short-circuit.** If retrieval returns `[]`, `generate_cited_answer()`
+  returns a grounded fallback message with `citations=[]` without invoking the LLM.
+- **Two-tier entry point.** Separating `generate_cited_answer(question, chunks)` from
+  `answer_with_citations(question, retriever)` lets the Task 10 eval runner retrieve once,
+  score retrieval `hit-rate@k`, and feed those exact chunks into QA generation.

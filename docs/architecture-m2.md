@@ -17,7 +17,7 @@
 | 6 | Hybrid retriever (RRF) | ✅ done |
 | 7 | QA chain (citations) | ✅ done |
 | 8 | CLI (`kb-ingest` / `kb-ask` / `kb-show`) | ✅ done |
-| 9 | Eval dataset (`qa_v1.jsonl`) | ⬜ pending |
+| 9 | Eval dataset (`qa_v1.jsonl`) | ✅ done |
 | 10 | Eval runner | ⬜ pending |
 | 11 | Docs + README + tag `v0.2.0-m2` | 🔶 this file, in progress |
 
@@ -298,3 +298,18 @@ revisiting if `kb-ask` citations ever look off by one section.
 - **Single source of truth rebuild.** `ingest_corpus()` resets ChromaDB before upserting
   and overwrites `bm25_index.pkl` in the same run so deleted or shortened corpus files
   never leave orphaned chunk IDs behind.
+
+---
+
+## Task 9 deep dive — Q&A eval dataset (`evals/dataset/qa_v1.jsonl`)
+
+- **20 curated Q&A cases** spanning all 6 corpus documents (TMF641, TMF640, NexFibre
+  product catalogue, SOP-PROV-001 residential, SOP-PROV-002 business, SOP-PROV-003
+  address validation) across factual lookups, "what's required for X" queries,
+  error/rollback procedures, and multi-document synthesis.
+- **Schema per JSONL line:** `id`, `question`, `expected_chunk_ids` (≥1 deterministic
+  `<rel_path>#<index>` ID), `expected_answer_keywords` (deterministic scoring floor),
+  and `notes`.
+- **CI alignment test (`tests/test_qa_dataset.py`):** Verifies all 20 cases have unique
+  IDs, every `expected_chunk_id` exists in the live `chunk_document` output over
+  `corpus/`, and every expected keyword appears in the corresponding expected chunk text.

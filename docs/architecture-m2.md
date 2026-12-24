@@ -13,7 +13,7 @@
 | 2 | Dependencies + `rag/` package scaffolding | ✅ done |
 | 3 | Markdown chunker (`chunker.py`) | ✅ done |
 | 4 | Embeddings + Chroma store | ✅ done |
-| 5 | BM25 index | ⬜ pending |
+| 5 | BM25 index | ✅ done |
 | 6 | Hybrid retriever (RRF) | ⬜ pending |
 | 7 | QA chain (citations) | ⬜ pending |
 | 8 | CLI (`kb-ingest` / `kb-ask` / `kb-show`) | ⬜ pending |
@@ -37,8 +37,8 @@ flowchart LR
 
     classDef done fill:#0e8a16,color:#fff,stroke:#0e8a16
     classDef pending fill:#eeeeee,color:#888888,stroke:#cccccc,stroke-dasharray: 4 3
-    class corpus,chunker,chunks,embed,store done
-    class bm25,retriever,qa,cli pending
+    class corpus,chunker,chunks,embed,store,bm25 done
+    class retriever,qa,cli pending
 ```
 
 ## Components
@@ -49,7 +49,7 @@ flowchart LR
 | `chunk_document` | Splits one markdown file into overlapping, heading-tagged chunks | `src/telecom_ai/rag/chunker.py` | ✅ |
 | `Embedder` | Batched `sentence-transformers/all-MiniLM-L6-v2` wrapper | `src/telecom_ai/rag/embeddings.py` | ✅ |
 | `Store` | ChromaDB persistent collection wrapper | `src/telecom_ai/rag/store.py` | ✅ |
-| `BM25Index` | Lexical index over the same chunks | `src/telecom_ai/rag/bm25_index.py` | ⬜ |
+| `BM25Index` | Lexical index over the same chunks | `src/telecom_ai/rag/bm25_index.py` | ✅ |
 | `HybridRetriever` | BM25 + dense fusion via RRF | `src/telecom_ai/rag/retriever.py` | ⬜ |
 | `qa` | Answer-with-citations prompt assembly | `src/telecom_ai/rag/qa.py` | ⬜ |
 | `kb-ingest` / `kb-ask` / `kb-show` | CLI entry points | `src/telecom_ai/rag/cli.py` | ⬜ |
@@ -196,3 +196,29 @@ revisiting if `kb-ask` citations ever look off by one section.
   monkeypatch `SentenceTransformer` to avoid network downloads in CI, while `Store`
   tests exercise real `chromadb.PersistentClient` persistence, reopen, upsert,
   reset, and dense ranking against `tmp_path`.
+
+---
+
+## Task 5 deep dive — BM25 index
+
+### What it does
+
+- **`tokenize(text)` (`src/telecom_ai/rag/bm25_index.py`)** lowercases and extracts
+  alphanumeric runs (`re.findall(r"[a-z0-9]+", text.lower())`), splitting on
+  whitespace and punctuation so telecom terms like `TMF641`, `500Mbps`, `SOP-PROV-002`,
+  and `XGS-PON` match reliably across hyphen/space variations.
+- **`BM25Index`** wraps `rank_bm25.BM25Okapi` over the exact same `Chunk` list
+  ingested into ChromaDB, exposing `build()`, `query()`, `count()`, `save()`, and
+  `load()` (default path `.chroma/bm25_index.pkl`).
+
+### Design decisions
+
+- **Headings indexed alongside chunk text.** `build()` tokenizes
+  `[*chunk.headings, chunk.text]` so continuation chunks remain retrievable by
+  their enclosing section heading even when the heading line fell in an earlier chunk.
+- **Zero-score filtering + deterministic tie-breaking.** `query()` returns only
+  chunks with strictly positive BM25 scores (`score > 0.0`), ordered by
+  `(-score, corpus_index)`. Filtering zero-score chunks prevents unrelated documents
+  from polluting Reciprocal Rank Fusion in Task 6.
+- **Versioned pickle payload.** `save()` writes `{"version": 1, "chunk_ids": ..., "bm25": ...}`
+  alongside ChromaDB in `.chroma/` so `kb-ingest` remains the single source of truth.

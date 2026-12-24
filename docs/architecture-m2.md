@@ -14,7 +14,7 @@
 | 3 | Markdown chunker (`chunker.py`) | ✅ done |
 | 4 | Embeddings + Chroma store | ✅ done |
 | 5 | BM25 index | ✅ done |
-| 6 | Hybrid retriever (RRF) | ⬜ pending |
+| 6 | Hybrid retriever (RRF) | ✅ done |
 | 7 | QA chain (citations) | ⬜ pending |
 | 8 | CLI (`kb-ingest` / `kb-ask` / `kb-show`) | ⬜ pending |
 | 9 | Eval dataset (`qa_v1.jsonl`) | ⬜ pending |
@@ -37,8 +37,8 @@ flowchart LR
 
     classDef done fill:#0e8a16,color:#fff,stroke:#0e8a16
     classDef pending fill:#eeeeee,color:#888888,stroke:#cccccc,stroke-dasharray: 4 3
-    class corpus,chunker,chunks,embed,store,bm25 done
-    class retriever,qa,cli pending
+    class corpus,chunker,chunks,embed,store,bm25,retriever done
+    class qa,cli pending
 ```
 
 ## Components
@@ -50,7 +50,7 @@ flowchart LR
 | `Embedder` | Batched `sentence-transformers/all-MiniLM-L6-v2` wrapper | `src/telecom_ai/rag/embeddings.py` | ✅ |
 | `Store` | ChromaDB persistent collection wrapper | `src/telecom_ai/rag/store.py` | ✅ |
 | `BM25Index` | Lexical index over the same chunks | `src/telecom_ai/rag/bm25_index.py` | ✅ |
-| `HybridRetriever` | BM25 + dense fusion via RRF | `src/telecom_ai/rag/retriever.py` | ⬜ |
+| `HybridRetriever` | BM25 + dense fusion via RRF | `src/telecom_ai/rag/retriever.py` | ✅ |
 | `qa` | Answer-with-citations prompt assembly | `src/telecom_ai/rag/qa.py` | ⬜ |
 | `kb-ingest` / `kb-ask` / `kb-show` | CLI entry points | `src/telecom_ai/rag/cli.py` | ⬜ |
 
@@ -222,3 +222,27 @@ revisiting if `kb-ask` citations ever look off by one section.
   from polluting Reciprocal Rank Fusion in Task 6.
 - **Versioned pickle payload.** `save()` writes `{"version": 1, "chunk_ids": ..., "bm25": ...}`
   alongside ChromaDB in `.chroma/` so `kb-ingest` remains the single source of truth.
+
+---
+
+## Task 6 deep dive — hybrid retriever (RRF)
+
+### What it does
+
+- **`reciprocal_rank_fusion(rankings, rrf_k=60)` (`src/telecom_ai/rag/retriever.py`)**
+  fuses arbitrary ranked lists of chunk IDs via $\sum_r \frac{1}{\text{rrf\_k} + \text{rank}_r}$,
+  deduplicating within each list and breaking ties deterministically by first-seen order.
+- **`HybridRetriever`** exposes `retrieve(query, k=5, mode="hybrid")` across all three
+  ablation modes (`bm25`, `dense`, `hybrid`) plus `from_disk(chroma_path, bm25_path=None)`
+  for CLI/eval loading.
+
+### Design decisions
+
+- **Consistent higher-is-better scores.** `dense` converts ChromaDB cosine distances to
+  `1.0 - distance` so all three modes return higher scores for stronger matches.
+- **Expanded candidate pool before fusion.** In `hybrid` mode, `retrieve()` fetches
+  `max(k * 3, 20)` candidates from both BM25 and ChromaDB before applying RRF and
+  truncating to `k`, ensuring strong consensus chunks outside the immediate top-`k` of
+  one ranker still fuse cleanly.
+- **Single-batch hydration & lazy embedding.** Hydrates final `RetrievedChunk`s in one
+  `Store.get_many()` call, and skips `Embedder` completely in `bm25` mode.

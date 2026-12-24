@@ -18,7 +18,7 @@
 | 7 | QA chain (citations) | ✅ done |
 | 8 | CLI (`kb-ingest` / `kb-ask` / `kb-show`) | ✅ done |
 | 9 | Eval dataset (`qa_v1.jsonl`) | ✅ done |
-| 10 | Eval runner | ⬜ pending |
+| 10 | Eval runner | ✅ done |
 | 11 | Docs + README + tag `v0.2.0-m2` | 🔶 this file, in progress |
 
 ## Pipeline
@@ -313,3 +313,19 @@ revisiting if `kb-ask` citations ever look off by one section.
 - **CI alignment test (`tests/test_qa_dataset.py`):** Verifies all 20 cases have unique
   IDs, every `expected_chunk_id` exists in the live `chunk_document` output over
   `corpus/`, and every expected keyword appears in the corresponding expected chunk text.
+
+---
+
+## Task 10 deep dive — QA eval runner (`evals/qa_runner.py`)
+
+- **CLI (`python -m evals.qa_runner` / `make eval-qa`):** Evaluates retrieval and cited
+  Q&A across `evals/dataset/qa_v1.jsonl` with flags `--model`, `--mode=bm25|dense|hybrid`,
+  `-k`, `--no-judge`, and `--retrieval-only`.
+- **Metrics reported & saved to `evals/results/qa_<model>_<mode>_<timestamp>.json`:**
+  - Retrieval `hit_rate_at_1_pct`, `hit_rate_at_3_pct`, `hit_rate_at_5_pct`
+  - `citation_validity_pct` (answers whose citations resolved cleanly)
+  - `keyword_overlap_pct` (deterministic floor metric)
+  - `judge_correctness_pct` (optional LLM-as-judge `JudgeVerdict { correct, rationale }`)
+  - Latency `p50` / `p95` in milliseconds
+- **Tests (`tests/test_qa_runner.py`):** Verify `hit_at_k`, `keyword_overlap_score`,
+  `--retrieval-only`, `--no-judge`, and full QA + LLM-judge aggregation offline.

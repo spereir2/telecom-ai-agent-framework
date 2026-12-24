@@ -1,4 +1,4 @@
-.PHONY: help install up down smoke ingest eval lint fmt typecheck test ci clean
+.PHONY: help install up down smoke ingest eval eval-qa lint fmt typecheck test ci clean
 
 OLLAMA_MODEL ?= qwen2.5:7b
 
@@ -10,6 +10,7 @@ help:
 	@echo "  smoke      - run nl-order against canonical example"
 	@echo "  ingest     - rebuild the RAG knowledge-base index from corpus/"
 	@echo "  eval       - run eval harness against current OLLAMA_MODEL=$(OLLAMA_MODEL)"
+	@echo "  eval-qa    - run M2 Q&A eval harness against current OLLAMA_MODEL=$(OLLAMA_MODEL)"
 	@echo "  lint       - ruff check"
 	@echo "  fmt        - ruff format"
 	@echo "  typecheck  - mypy"
@@ -36,6 +37,9 @@ ingest:
 
 eval:
 	python -m evals.runner --model $(OLLAMA_MODEL)
+
+eval-qa:
+	python -m evals.qa_runner --model $(OLLAMA_MODEL)
 
 lint:
 	ruff check .

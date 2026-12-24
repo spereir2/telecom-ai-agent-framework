@@ -16,7 +16,7 @@
 | 5 | BM25 index | ✅ done |
 | 6 | Hybrid retriever (RRF) | ✅ done |
 | 7 | QA chain (citations) | ✅ done |
-| 8 | CLI (`kb-ingest` / `kb-ask` / `kb-show`) | ⬜ pending |
+| 8 | CLI (`kb-ingest` / `kb-ask` / `kb-show`) | ✅ done |
 | 9 | Eval dataset (`qa_v1.jsonl`) | ⬜ pending |
 | 10 | Eval runner | ⬜ pending |
 | 11 | Docs + README + tag `v0.2.0-m2` | 🔶 this file, in progress |
@@ -37,8 +37,7 @@ flowchart LR
 
     classDef done fill:#0e8a16,color:#fff,stroke:#0e8a16
     classDef pending fill:#eeeeee,color:#888888,stroke:#cccccc,stroke-dasharray: 4 3
-    class corpus,chunker,chunks,embed,store,bm25,retriever,qa done
-    class cli pending
+    class corpus,chunker,chunks,embed,store,bm25,retriever,qa,cli done
 ```
 
 ## Components
@@ -52,7 +51,7 @@ flowchart LR
 | `BM25Index` | Lexical index over the same chunks | `src/telecom_ai/rag/bm25_index.py` | ✅ |
 | `HybridRetriever` | BM25 + dense fusion via RRF | `src/telecom_ai/rag/retriever.py` | ✅ |
 | `qa` | Answer-with-citations prompt assembly | `src/telecom_ai/rag/qa.py` | ✅ |
-| `kb-ingest` / `kb-ask` / `kb-show` | CLI entry points | `src/telecom_ai/rag/cli.py` | ⬜ |
+| `kb-ingest` / `kb-ask` / `kb-show` | CLI entry points | `src/telecom_ai/rag/cli.py` | ✅ |
 
 ---
 
@@ -273,3 +272,29 @@ revisiting if `kb-ask` citations ever look off by one section.
 - **Two-tier entry point.** Separating `generate_cited_answer(question, chunks)` from
   `answer_with_citations(question, retriever)` lets the Task 10 eval runner retrieve once,
   score retrieval `hit-rate@k`, and feed those exact chunks into QA generation.
+
+---
+
+## Task 8 deep dive — CLI (`kb-ingest`, `kb-ask`, `kb-show`)
+
+### What it does
+
+- **`kb-ingest`** (and `make ingest`) discovers all markdown files in `corpus/`
+  (excluding the root `corpus/README.md` inventory), chunks them, resets and populates
+  ChromaDB (`./.chroma/`), writes `.chroma/bm25_index.pkl`, and reports file count,
+  chunk count, and elapsed time.
+- **`kb-ask "<question>"`** loads persisted indices via `HybridRetriever.from_disk()`,
+  supports `--mode=bm25|dense|hybrid`, `-k`, `--model`, and `--json`, and prints the
+  grounded answer with resolved `[chunk_id]` citations.
+- **`kb-show <chunk-id>`** looks up any chunk (accepting bare or `[bracketed]` IDs)
+  directly from ChromaDB and prints its metadata and raw text.
+
+### Design decisions
+
+- **Standalone Typer wrappers (`typer.run(...)`).** Each `[project.scripts]` entry
+  (`ingest`, `ask`, `show`) delegates via `typer.run(...)` (matching M1's `nl-order`),
+  so CLI flags and positional arguments forward cleanly while preserving the grouped
+  `app` for `CliRunner` tests and `python -m telecom_ai.rag.cli`.
+- **Single source of truth rebuild.** `ingest_corpus()` resets ChromaDB before upserting
+  and overwrites `bm25_index.pkl` in the same run so deleted or shortened corpus files
+  never leave orphaned chunk IDs behind.

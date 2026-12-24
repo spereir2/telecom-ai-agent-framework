@@ -1,4 +1,4 @@
-.PHONY: help install up down smoke eval lint fmt typecheck test ci clean
+.PHONY: help install up down smoke ingest eval lint fmt typecheck test ci clean
 
 OLLAMA_MODEL ?= qwen2.5:7b
 
@@ -8,6 +8,7 @@ help:
 	@echo "  up         - start ollama via docker compose"
 	@echo "  down       - stop ollama"
 	@echo "  smoke      - run nl-order against canonical example"
+	@echo "  ingest     - rebuild the RAG knowledge-base index from corpus/"
 	@echo "  eval       - run eval harness against current OLLAMA_MODEL=$(OLLAMA_MODEL)"
 	@echo "  lint       - ruff check"
 	@echo "  fmt        - ruff format"
@@ -29,6 +30,9 @@ down:
 
 smoke:
 	nl-order "I'd like to order 500Mbps FTTH for 12 Baker Street, London W1U 6TS, account holder Jane Doe, jane@example.com"
+
+ingest:
+	kb-ingest
 
 eval:
 	python -m evals.runner --model $(OLLAMA_MODEL)

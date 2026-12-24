@@ -12,7 +12,7 @@
 | 1 | Corpus & licensing (`corpus/`) | ✅ done |
 | 2 | Dependencies + `rag/` package scaffolding | ✅ done |
 | 3 | Markdown chunker (`chunker.py`) | ✅ done |
-| 4 | Embeddings + Chroma store | ⬜ pending |
+| 4 | Embeddings + Chroma store | ✅ done |
 | 5 | BM25 index | ⬜ pending |
 | 6 | Hybrid retriever (RRF) | ⬜ pending |
 | 7 | QA chain (citations) | ⬜ pending |
@@ -37,8 +37,8 @@ flowchart LR
 
     classDef done fill:#0e8a16,color:#fff,stroke:#0e8a16
     classDef pending fill:#eeeeee,color:#888888,stroke:#cccccc,stroke-dasharray: 4 3
-    class corpus,chunker,chunks done
-    class embed,bm25,store,retriever,qa,cli pending
+    class corpus,chunker,chunks,embed,store done
+    class bm25,retriever,qa,cli pending
 ```
 
 ## Components
@@ -47,8 +47,8 @@ flowchart LR
 |---|---|---|---|
 | `Chunk` | Dataclass: `id`, `text`, `source`, `headings`, `index` | `src/telecom_ai/rag/chunker.py` | ✅ |
 | `chunk_document` | Splits one markdown file into overlapping, heading-tagged chunks | `src/telecom_ai/rag/chunker.py` | ✅ |
-| `Embedder` | Batched `sentence-transformers/all-MiniLM-L6-v2` wrapper | `src/telecom_ai/rag/embeddings.py` | ⬜ |
-| `Store` | ChromaDB persistent collection wrapper | `src/telecom_ai/rag/store.py` | ⬜ |
+| `Embedder` | Batched `sentence-transformers/all-MiniLM-L6-v2` wrapper | `src/telecom_ai/rag/embeddings.py` | ✅ |
+| `Store` | ChromaDB persistent collection wrapper | `src/telecom_ai/rag/store.py` | ✅ |
 | `BM25Index` | Lexical index over the same chunks | `src/telecom_ai/rag/bm25_index.py` | ⬜ |
 | `HybridRetriever` | BM25 + dense fusion via RRF | `src/telecom_ai/rag/retriever.py` | ⬜ |
 | `qa` | Answer-with-citations prompt assembly | `src/telecom_ai/rag/qa.py` | ⬜ |
@@ -162,3 +162,37 @@ revisiting if `kb-ask` citations ever look off by one section.
 - Ran `chunk_document` against every real file in `corpus/`: chunk counts range
   3–5 per file at the default 512/64 token budget, headings nest correctly
   (e.g. `TMF641 Service Ordering… → Resource: ServiceOrderItem`)
+
+---
+
+## Task 4 deep dive — embeddings & Chroma store
+
+### What it does
+
+- **`Embedder` (`src/telecom_ai/rag/embeddings.py`)** wraps
+  `sentence-transformers/all-MiniLM-L6-v2` with batched `encode(texts, batch_size=64)`
+  and `encode_one(text)`, returning plain `list[list[float]]` vectors. The model is
+  loaded lazily on the first non-empty `encode` call so importing `telecom_ai.rag`
+  (or running commands like `kb-show`) avoids paying PyTorch startup cost.
+- **`Store` (`src/telecom_ai/rag/store.py`)** wraps a persistent ChromaDB
+  collection (`telecom_kb`, stored in `./.chroma/`) configured with cosine distance
+  (`hnsw:space: cosine`). It exposes `add()`, `query_dense()`, `get()`,
+  `get_many()`, `count()`, and `reset()`.
+
+### Design decisions
+
+- **Normalized embeddings + cosine distance.** `Embedder` normalizes vectors by
+  default (`normalize_embeddings=True`) and `Store` creates the HNSW index with
+  `hnsw:space: cosine`, aligning retrieval geometry with MiniLM's training objective.
+- **JSON-serialized `headings` metadata.** ChromaDB metadata compatibility across
+  `chromadb>=0.5` (and empty `headings=[]` lists) requires scalar values, so
+  `Chunk.headings` is serialized via `json.dumps` on upsert and parsed back in
+  `_chunk_from_record`.
+- **Safe `k` clamping & `reset()`.** `query_dense` returns `[]` on an empty store
+  and clamps `n_results` to `min(k, count())` so small collections never fail.
+  `reset()` drops and recreates the collection so `kb-ingest` leaves no stale
+  chunk IDs when a corpus document shrinks.
+- **Offline-fast unit tests (`tests/test_embeddings_store.py`).** `Embedder` tests
+  monkeypatch `SentenceTransformer` to avoid network downloads in CI, while `Store`
+  tests exercise real `chromadb.PersistentClient` persistence, reopen, upsert,
+  reset, and dense ranking against `tmp_path`.

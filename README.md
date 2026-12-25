@@ -2,7 +2,7 @@
 
 Local-LLM agentic framework for telecom **service provisioning** workflows. Anchor use case: broadband (FTTH) activation, aligned to TMF641/TMF640.
 
-> **Status:** M1 — foundation. The current milestone proves a 7B local model can reliably emit a TMF-aligned `ServiceOrder` JSON. RAG, tools, multi-step workflows, NETCONF integration, and multi-agent orchestration land in later milestones.
+> **Status:** M2 complete (`v0.2.0-m2`). M1 proved a 7B local model reliably emits TMF-aligned `ServiceOrder` JSON; M2 adds a grounded hybrid-RAG knowledge base (`kb-ingest` / `kb-ask` / `kb-show`) with verified citations over TMF641, TMF640, a product catalogue, and provisioning SOPs. Tool calling, multi-step workflows, NETCONF, and multi-agent orchestration land in M3+.
 
 ## Why local-only
 
@@ -64,17 +64,80 @@ Results land in `evals/results/<model>_<timestamp>.json`. The harness reports sc
 - ≥ **75%** field accuracy
 - on the 10-case `evals/dataset/orders_v1.jsonl`
 
-## Architecture (M1)
+## Architecture
 
-See [docs/architecture-m1.md](docs/architecture-m1.md).
+- **M1 (Structured Order Intake):** [docs/architecture-m1.md](docs/architecture-m1.md)
+- **M2 (Knowledge Base / Hybrid RAG):** [docs/architecture-m2.md](docs/architecture-m2.md)
+
+## Knowledge base (M2)
+
+Build the local ChromaDB + BM25 index over `corpus/` (TMF641/TMF640 excerpts, NexFibre product catalogue, and provisioning SOPs) and query it with verified citations:
+
+```bash
+# 1. Ingest corpus/ -> ./.chroma/ (ChromaDB + bm25_index.pkl)
+make ingest
+
+# 2. Ask grounded questions (--mode=hybrid|bm25|dense, -k 5)
+kb-ask "What fields must a TMF641 ServiceOrder include?"
+
+# 3. Inspect any cited chunk directly
+kb-show tmf/tmf641-service-ordering.md#2
+```
+
+### Sample `kb-ask` transcript (`qwen2.5:7b`, hybrid, `k=5`)
+
+```text
+$ kb-ask "What fields must a TMF641 ServiceOrder include?"
+A TMF641 ServiceOrder for new residential FTTH service must include the
+following fields:
+
+- `category` with the value set to 'Broadband'
+- `externalId` containing the CRM order reference
+- `relatedParty` with at least one entry for the role 'Customer' and the CRM
+  customer ID
+- `serviceOrderItem` with at least one item, each containing an `id`, `action`,
+  `service` with `serviceType`, `place` with `uprn`, and `serviceCharacteristic`
+  (e.g., downloadSpeed, uploadSpeed, technologyType, serviceProfile,
+  contractTermMonths).
+
+Citations:
+  - [tmf/tmf641-service-ordering.md#2]
+  - [sops/new-ftth-residential.md#0]
+```
+
+### Run the Q&A eval harness
+
+```bash
+make eval-qa                                                    # full 20-case eval + LLM judge
+python -m evals.qa_runner --model qwen2.5:7b --mode hybrid      # explicit model/mode
+python -m evals.qa_runner --retrieval-only --mode bm25          # fast retrieval ablation
+```
+
+### M2 Eval Results (`evals/dataset/qa_v1.jsonl`, 20 cases)
+
+**Retrieval ablation (`all-MiniLM-L6-v2` + `BM25Okapi` + RRF, `rrf_k=60`):**
+
+| Mode | Hit-rate @1 | Hit-rate @3 | Hit-rate @5 |
+|---|---:|---:|---:|
+| `dense` (MiniLM only) | 30.0% | 70.0% | 80.0% |
+| `bm25` (lexical only) | 50.0% | 80.0% | 95.0% |
+| `hybrid` (RRF) | 50.0% | **80.0%** | **90.0%** |
+
+**End-to-end Q&A (`hybrid`, `k=5`, `num_ctx=8192`, Apple Silicon Metal GPU):**
+
+| Model | Hit-rate @3 | Citation validity | Keyword overlap | LLM judge correct | Latency p50 / p95 |
+|---|---:|---:|---:|---:|---:|
+| `qwen2.5:7b` (default) | 80.0% | 95.0% | 65.5% | **85.0%** | 57.4s / 64.4s |
+
+*Acceptance bar (M2): ≥ **80%** hit-rate@3 and ≥ **70%** answer correctness — met by `qwen2.5:7b`.*
 
 ## Roadmap
 
 | # | Milestone | Status |
 |---|---|---|
-| M1 | Foundation: Local LLM + Structured Outputs | In progress |
-| M2 | Knowledge Base: RAG over Provisioning Specs | Pending |
-| M3 | Single-Tool Agent | Pending |
+| M1 | Foundation: Local LLM + Structured Outputs | Done (`v0.1.0-m1`) |
+| M2 | Knowledge Base: RAG over Provisioning Specs | Done (`v0.2.0-m2`) |
+| M3 | Single-Tool Agent | Next |
 | M4 | Workflow Decomposition with LangGraph | Pending |
 | M5 | Network Device Interaction (Simulated NETCONF/YANG) | Pending |
 | M6 | Multi-Agent Orchestration | Pending |

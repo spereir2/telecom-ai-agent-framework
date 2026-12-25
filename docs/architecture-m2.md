@@ -1,9 +1,8 @@
 # M2 Architecture — Knowledge Base: RAG over Provisioning Specs
 
-> **Status:** in progress, tracks [issue #2](https://github.com/spereir2/telecom-ai-agent-framework/issues/2).
-> This file is updated incrementally as each task lands, rather than written once at
-> the end (unlike `architecture-m1.md`). The pipeline diagram below marks each
-> component `done` or `pending` so it stays accurate mid-milestone.
+> **Status:** complete (`v0.2.0-m2`), closes [issue #2](https://github.com/spereir2/telecom-ai-agent-framework/issues/2).
+> All 11 tasks are implemented, verified by CI (63 unit tests), and validated end-to-end
+> against native Ollama (`qwen2.5:7b`, `num_ctx=8192`).
 
 ## Task status
 
@@ -19,7 +18,7 @@
 | 8 | CLI (`kb-ingest` / `kb-ask` / `kb-show`) | ✅ done |
 | 9 | Eval dataset (`qa_v1.jsonl`) | ✅ done |
 | 10 | Eval runner | ✅ done |
-| 11 | Docs + README + tag `v0.2.0-m2` | 🔶 this file, in progress |
+| 11 | Docs + README + tag `v0.2.0-m2` | ✅ done |
 
 ## Pipeline
 
@@ -329,3 +328,23 @@ revisiting if `kb-ask` citations ever look off by one section.
   - Latency `p50` / `p95` in milliseconds
 - **Tests (`tests/test_qa_runner.py`):** Verify `hit_at_k`, `keyword_overlap_score`,
   `--retrieval-only`, `--no-judge`, and full QA + LLM-judge aggregation offline.
+
+---
+
+## M2 Eval Summary (`evals/dataset/qa_v1.jsonl`, 20 cases)
+
+| Metric | `dense` | `bm25` | `hybrid` (`qwen2.5:7b`, `k=5`) | M2 Acceptance Bar |
+|---|---:|---:|---:|---:|
+| Hit-rate @1 | 30.0% | 50.0% | 50.0% | — |
+| Hit-rate @3 | 70.0% | 80.0% | **80.0%** | ≥ 80% ✅ |
+| Hit-rate @5 | 80.0% | 95.0% | 90.0% | — |
+| Citation validity | — | — | **95.0%** (19/20) | Resolve cleanly ✅ |
+| Keyword overlap | — | — | 65.5% | Deterministic floor |
+| LLM-judged correctness | — | — | **85.0%** | ≥ 70% ✅ |
+| Latency p50 / p95 | — | — | 57.4s / 64.4s | Native Metal GPU |
+
+**Key takeaway:** Pure vector search (`all-MiniLM-L6-v2`) hits only 70% @3 on exact-match-heavy
+telecom identifiers (`TMF641`, `SOP-PROV-002`, `ADD-STATICIP-1`, `UPRN`), whereas hybrid RRF
+reaches 80% @3 and 90% @5. On the one case where `qwen2.5:7b` hallucinated a non-existent chunk
+ID (`sops/new-ftth-residential.md#3`), the `CitationError` validator caught and rejected it
+after exhausting retries.

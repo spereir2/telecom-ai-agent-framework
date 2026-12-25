@@ -100,3 +100,76 @@ async def test_ollama_error_on_non_200(monkeypatch: pytest.MonkeyPatch) -> None:
     client = OllamaClient(host="http://test", model="test-model")
     with pytest.raises(OllamaError):
         await client.generate_json(system="s", user="u")
+
+
+async def test_generate_json_sends_num_ctx_and_strips_host_slash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[tuple[str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append((str(request.url), json.loads(request.content.decode("utf-8"))))
+        return httpx.Response(200, json={"message": {"content": '{"ok": true}'}})
+
+    transport = httpx.MockTransport(handler)
+    original_init = httpx.AsyncClient.__init__
+
+    def patched_init(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        kwargs["transport"] = transport
+        original_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", patched_init)
+    client = OllamaClient(host="http://test:11434/", model="qwen2.5:7b", num_ctx=8192)
+    await client.generate_json(system="s", user="u")
+
+    assert captured[0][0] == "http://test:11434/api/chat"
+    assert captured[0][1]["options"] == {"num_ctx": 8192}
+
+
+async def test_ollama_client_wraps_timeout_and_connect_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def timeout_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    original_init = httpx.AsyncClient.__init__
+
+    def install(handler: Callable[[httpx.Request], httpx.Response]) -> None:
+        transport = httpx.MockTransport(handler)
+
+        def patched_init(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            kwargs["transport"] = transport
+            original_init(self, *args, **kwargs)
+
+        monkeypatch.setattr(httpx.AsyncClient, "__init__", patched_init)
+
+    install(timeout_handler)
+    client = OllamaClient(host="http://test", model="qwen2.5:7b", timeout=15.0)
+    with pytest.raises(OllamaError, match="timed out after 15s"):
+        await client.generate_json(system="s", user="u")
+
+    def connect_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    install(connect_handler)
+    with pytest.raises(OllamaError, match="make up"):
+        await client.generate_json(system="s", user="u")
+
+
+async def test_ollama_health_returns_models_and_handles_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/tags"
+        return httpx.Response(200, json={"models": [{"name": "qwen2.5:7b"}]})
+
+    transport = httpx.MockTransport(ok_handler)
+    original_init = httpx.AsyncClient.__init__
+
+    def patched_init(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        kwargs["transport"] = transport
+        original_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", patched_init)
+    client = OllamaClient(host="http://test")
+    assert await client.health() == ["qwen2.5:7b"]

@@ -5,9 +5,13 @@ Measures how reliably a local LLM converts natural-language service orders into 
 ## Run
 
 ```bash
-make up                 # ensure ollama is running
-make eval               # uses default OLLAMA_MODEL=qwen2.5:7b
+make up                 # ensure native ollama is running and model is pulled
+make eval               # M1 structured-output eval (default: qwen2.5:7b)
 make eval OLLAMA_MODEL=llama3.1:8b
+
+make ingest             # build M2 RAG index (.chroma/)
+make eval-qa            # M2 cited Q&A eval (hit-rate@1/3/5 + keyword overlap + LLM judge)
+python -m evals.qa_runner --retrieval-only --mode hybrid
 ```
 
 Results are written to `evals/results/<model>_<timestamp>.json` (gitignored).

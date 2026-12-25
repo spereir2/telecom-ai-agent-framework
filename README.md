@@ -6,9 +6,22 @@ Local-LLM agentic framework for telecom **service provisioning** workflows. Anch
 
 ## Why local-only
 
-No API keys, no hosted models, no per-token costs — clone the repo and `make up && make smoke` reproduces every result on a laptop.
+No API keys, no hosted models, no per-token costs, no Docker required — run native Ollama (Apple Silicon Metal GPU on macOS, or systemd on headless Ubuntu Linux) and `make up && make smoke` reproduces every result.
 
 ## Quickstart
+
+### 1. Install native Ollama
+
+- **macOS (Apple Silicon / Intel):**
+  ```bash
+  brew install ollama
+  ```
+- **Headless Ubuntu Linux (VPS / server):**
+  ```bash
+  curl -fsSL https://ollama.com/install.sh | sh
+  ```
+
+### 2. Install the project and start Ollama
 
 ```bash
 git clone https://github.com/spereir2/telecom-ai-agent-framework.git
@@ -21,12 +34,15 @@ pip install -e ".[dev]"
 # Option B: uv (when installed)
 # uv sync --extra dev
 
-# Start Ollama and pull the default model (qwen2.5:7b)
+# Start native Ollama and pull the default model (qwen2.5:7b)
 make up
+make doctor
 
-# Smoke test
+# Smoke test (M1)
 make smoke
 ```
+
+> **Configuration (env vars / `.env`):** Override defaults with `TELECOM_AI_OLLAMA_HOST` (default `http://localhost:11434`, e.g. to point at a remote VPS), `TELECOM_AI_OLLAMA_MODEL` (`qwen2.5:7b`), `TELECOM_AI_OLLAMA_NUM_CTX` (`8192`), or `TELECOM_AI_REQUEST_TIMEOUT_SECONDS` (`300`).
 
 Expected output is a JSON `ServiceOrder` for the canonical example:
 
